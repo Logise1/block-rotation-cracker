@@ -44,7 +44,7 @@ async function openImage(blob) {
   let textures;
   try { textures = await loadTextures(); } catch { setStatus("Could not load the vanilla textures. Check your connection.", true); return; }
   const w = new Worker(new URL("./detect-worker.js", import.meta.url), { type: "module" });
-  w.postMessage({ img: state.img, textures });
+  w.postMessage({ img: state.img, textures, fov: +$("fov").value || 70 });
   w.onmessage = (e) => {
     w.terminate();
     if (!e.data.ok) { setStatus("Detection failed: " + e.data.error, true); return; }
@@ -62,7 +62,7 @@ function afterDetect() {
     setStatus("Only " + n + " readable block tops found (" + d.blocks.length + " cells). Use a screenshot looking straight down at grass, sand or dirt, from closer up.", true);
     els.run.disabled = n < 8;
   } else {
-    setStatus(n + " block tops read, " + d.blockPx.toFixed(0) + " px per block. Ready to search.");
+    setStatus(n + " block tops read (" + (d.mode === "perspective" ? "perspective, pitch about " + Math.round(d.pitch) + "°" : "top-down") + "). Ready to search.");
     els.run.disabled = false;
   }
   updateEstimate();

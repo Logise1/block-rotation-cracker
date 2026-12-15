@@ -11,7 +11,7 @@
 <body>
 <header>
   <h1>Block Rotation Cracker</h1>
-  <p class="sub">Drop a Minecraft Java screenshot looking straight down at grass, sand or dirt. It reads the texture rotations and finds where it was taken. Everything runs in your browser.</p>
+  <p class="sub">Drop a Minecraft Java screenshot showing flat grass, sand or dirt, looking down or at an angle. It reads the texture rotations and finds where it was taken. Everything runs in your browser.</p>
 </header>
 
 <main>
@@ -24,6 +24,7 @@
         <span>Try an example:</span>
         <button class="chip" data-ex="examples/grass.jpg">grass</button>
         <button class="chip" data-ex="examples/sand-and-grass.jpg">sand and grass</button>
+        <button class="chip" data-ex="examples/perspective.jpg">normal view</button>
       </div>
     </div>
   </section>
@@ -56,6 +57,7 @@
           <label>Y min <input id="y0" type="number" value="62"></label>
           <label>Y max <input id="y1" type="number" value="72"></label>
         </div>
+        <label>FOV (your video setting) <input id="fov" type="number" value="70" min="30" max="110"></label>
         <label>Allowed wrong blocks <input id="tol" type="number" value="" placeholder="auto (3)"></label>
         <p class="note" id="estimate"></p>
       </details>
@@ -69,7 +71,7 @@
 </main>
 
 <footer>
-  <p>Works best with F1 screenshots looking straight down (pitch 90) from close up, vanilla textures, no shaders. Not affiliated with Mojang. <a href="https://github.com/Logise1/block-rotation-cracker">Source</a></p>
+  <p>Works best with F1 screenshots of flat ground, looking down, vanilla textures, no shaders. Set your FOV if it is not 70. Not affiliated with Mojang. <a href="https://github.com/Logise1/block-rotation-cracker">Source</a></p>
 </footer>
 <script type="module" src="js/app.js"></script>
 </body>

@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import { PNG } from "pngjs";
 import { loadTex } from "./synth.mjs";
-import { buildTemplates, detect, makePatterns, pickReference, countWrong } from "../js/detect.js";
+import { buildTemplates, detect, detectAuto, makePatterns, pickReference, countWrong } from "../js/detect.js";
 import { rotationRef } from "../js/hash.js";
 import { search } from "./run-tests.mjs";
 const texDir = process.env.TEXDIR || "/workspace/brc";
@@ -11,9 +11,9 @@ const templates = buildTemplates(["grass_block_top", "sand", "dirt"].map((n) => 
 const png = PNG.sync.read(fs.readFileSync(process.argv[2]));
 const img = { width: png.width, height: png.height, data: png.data };
 const o = JSON.parse(process.argv[3] || "{}");
-const d = detect(img, templates);
+const d = detectAuto(img, templates, { fov: o.fov });
 const ref = pickReference(d.blocks, img);
-console.log(JSON.stringify({ blockPx: +d.blockPx.toFixed(1), thetaDeg: +(d.theta * 180 / Math.PI).toFixed(2), cells: d.blocks.length, used: d.used, ref: ref >= 0 ? d.blocks[ref].center.map(Math.round) : null }));
+console.log(JSON.stringify({ mode: d.mode, pitch: d.pitch, blockPx: +d.blockPx.toFixed(1), thetaDeg: +(d.theta * 180 / Math.PI).toFixed(2), cells: d.blocks.length, used: d.used, ref: ref >= 0 ? d.blocks[ref].center.map(Math.round) : null }));
 fs.writeFileSync(process.argv[2] + ".det.json", JSON.stringify({ blocks: d.blocks, ref }));
 if (o.rad && ref >= 0) {
   const pats = makePatterns(d.blocks, ref, 28);

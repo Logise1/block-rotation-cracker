@@ -65,3 +65,56 @@ export function savePng(img, path) {
   png.data = Buffer.from(img.data);
   fs.writeFileSync(path, PNG.sync.write(png));
 }
+
+// Perspective screenshot: pinhole camera standing on flat ground (eye 1.62 above the block tops).
+// p: {W,H, fov (vertical deg), pitch (deg below horizon), yaw (deg, Minecraft style: 0 = south, 90 = west), x,y,z, ver, seed, tex, noise, sandPatch}
+export function renderPersp(p) {
+  const { W, H, ver } = p;
+  const R = rng(p.seed || 1);
+  const f = (H / 2) / Math.tan((p.fov || 70) * Math.PI / 360);
+  const ph = p.pitch * Math.PI / 180, ps = p.yaw * Math.PI / 180;
+  const fwd = [-Math.sin(ps), 0, Math.cos(ps)], right = [-Math.cos(ps), 0, -Math.sin(ps)];
+  const F = [fwd[0] * Math.cos(ph), -Math.sin(ph), fwd[2] * Math.cos(ph)];
+  const U = [fwd[0] * Math.sin(ph), Math.cos(ph), fwd[2] * Math.sin(ph)];
+  const cam = [p.x + 0.3 + R() * 0.4, p.eye || 1.62, p.z + 0.3 + R() * 0.4];
+  const hit = (px, py) => {
+    const u = (px - W / 2) / f, v = -(py - H / 2) / f;
+    const d = [F[0] + u * right[0] + v * U[0], F[1] + v * U[1], F[2] + u * right[2] + v * U[2]];
+    if (d[1] >= -1e-6) return null;
+    const t = cam[1] / -d[1];
+    if (t > 60) return null;
+    return [cam[0] + t * d[0], cam[2] + t * d[2], t];
+  };
+  const tint = [0.55, 0.78, 0.34];
+  const data = new Uint8Array(W * H * 4);
+  const cache = new Map();
+  const variant = (bx, bz) => { const k = bx + "," + bz; let v = cache.get(k); if (v === undefined) { v = rotationRef(bx, p.y, bz, ver); cache.set(k, v); } return v; };
+  const ss = [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    let r = 0, g = 0, b = 0;
+    for (const [sx, sy] of ss) {
+      const h = hit(px + sx, py + sy);
+      if (!h) { r += 120; g += 167; b += 255; continue; }
+      const [wx, wz, t] = h;
+      const bx = Math.floor(wx), bz = Math.floor(wz);
+      let col = (wx - bx) * 16, row = (wz - bz) * 16;
+      const v = variant(bx, bz);
+      for (let k = 0; k < v; k++) { const tt = col; col = row; row = 16 - tt; }
+      const ci = Math.min(15, Math.floor(col)), ri = Math.min(15, Math.floor(row));
+      const isSand = p.sandPatch && Math.hypot(bx - p.x - p.sandPatch[0], bz - p.z - p.sandPatch[1]) < p.sandPatch[2];
+      const tex = isSand ? p.tex.sand : p.tex.grass;
+      const q = (ri * 16 + ci) * 3;
+      const light = 0.92 + 0.08 * Math.cos(bx * 1.7 + bz * 0.9);
+      const tt = isSand ? [1, 1, 1] : tint;
+      // fog-ish fade with distance
+      const fog = Math.min(1, Math.max(0, (t - 25) / 35));
+      r += (tex[q] * tt[0] * light) * (1 - fog) + 190 * fog; g += (tex[q + 1] * tt[1] * light) * (1 - fog) + 210 * fog; b += (tex[q + 2] * tt[2] * light) * (1 - fog) + 255 * fog;
+    }
+    r /= 4; g /= 4; b /= 4;
+    const n = (R() - 0.5) * 2 * (p.noise || 0);
+    const i = (py * W + px) * 4;
+    data[i] = Math.max(0, Math.min(255, r + n)); data[i + 1] = Math.max(0, Math.min(255, g + n)); data[i + 2] = Math.max(0, Math.min(255, b + n)); data[i + 3] = 255;
+  }
+  const truthAt = (px, py) => { const h = hit(px, py); return h ? { x: Math.floor(h[0]), z: Math.floor(h[1]) } : { x: NaN, z: NaN }; };
+  return { img: { width: W, height: H, data }, truthAt };
+}

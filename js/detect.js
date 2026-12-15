@@ -32,21 +32,22 @@ function toGray(img, maxW) {
   let scale = 1;
   if (img.width > maxW) scale = maxW / img.width;
   const W = Math.round(img.width * scale), H = Math.round(img.height * scale);
-  const g = new Float32Array(W * H), rgb = new Float32Array(W * H * 3);
+  const g = new Float32Array(W * H), rgb = new Float32Array(W * H * 3), valid = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     // box filter when downscaling
     const sx0 = Math.floor(x / scale), sx1 = Math.max(sx0 + 1, Math.floor((x + 1) / scale));
     const sy0 = Math.floor(y / scale), sy1 = Math.max(sy0 + 1, Math.floor((y + 1) / scale));
-    let r = 0, gg = 0, b = 0, n = 0;
+    let r = 0, gg = 0, b = 0, n = 0, inval = 0;
     for (let yy = sy0; yy < sy1 && yy < img.height; yy++) for (let xx = sx0; xx < sx1 && xx < img.width; xx++) {
-      const i = (yy * img.width + xx) * 4; r += img.data[i]; gg += img.data[i + 1]; b += img.data[i + 2]; n++;
+      const i = (yy * img.width + xx) * 4; if (img.data[i + 3] === 0) inval = 1; r += img.data[i]; gg += img.data[i + 1]; b += img.data[i + 2]; n++;
     }
     r /= n; gg /= n; b /= n;
     const j = y * W + x;
     rgb[j * 3] = r; rgb[j * 3 + 1] = gg; rgb[j * 3 + 2] = b;
     g[j] = 0.299 * r + 0.587 * gg + 0.114 * b;
+    valid[j] = inval ? 0 : 1;
   }
-  return { W, H, g, rgb, scale };
+  return { W, H, g, rgb, scale, valid };
 }
 
 function dominantAngle(G) {
@@ -59,6 +60,14 @@ function dominantAngle(G) {
     const a = g[i - W - 1], b = g[i - W], c = g[i - W + 1], d = g[i - 1], f = g[i + 1], h = g[i + W - 1], k = g[i + W], l = g[i + W + 1];
     gx[i] = (c + 2 * f + l) - (a + 2 * d + h);
     gy[i] = (h + 2 * k + l) - (a + 2 * b + c);
+  }
+  if (G.valid) {
+    const v = G.valid;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let bad = false;
+      for (let dy = -3; dy <= 3 && !bad; dy++) for (let dx = -3; dx <= 3; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && xx >= 0 && yy < H && xx < W && !v[yy * W + xx]) { bad = true; break; } }
+      if (bad) { gx[y * W + x] = 0; gy[y * W + x] = 0; }
+    }
   }
   for (let i = 0; i < W * H; i++) {
     const m = Math.hypot(gx[i], gy[i]);
@@ -91,6 +100,7 @@ function projection(G, gx, gy, theta) {
   const su = new Float64Array(nu), cu = new Float64Array(nu), sv = new Float64Array(nv), cv = new Float64Array(nv);
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const i = y * W + x;
+    if (G.valid && !G.valid[i]) continue;
     const u = x * cs + y * sn - umin, v = -x * sn + y * cs - vmin;
     const au = Math.abs(gx[i] * cs + gy[i] * sn), av = Math.abs(-gx[i] * sn + gy[i] * cs);
     const iu = Math.round(u), iv = Math.round(v);
@@ -170,7 +180,8 @@ function detectFrom(G, gx, gy, theta0, templates, opts) {
   let f = 0, fp = -1;
   const fmin = 1 / 40, fmax = 1 / 2.2;
   for (let s = 0; s <= 1500; s++) { const ff = fmin * Math.pow(fmax / fmin, s / 1500); const v = pw(ff); if (v > fp) { fp = v; f = ff; } }
-  if (f / 2 >= fmin && pw(f / 2) > 0.35 * fp) f = f / 2;
+  // the texel frequency can show up mostly as a harmonic, so prefer the lowest sub-multiple that is still strong
+  { const base = f; for (const k of [4, 3, 2]) { const g = base / k; if (g >= fmin && pw(g) > 0.3 * fp) { f = g; break; } } }
   const refineF = (pw, f) => { let step = f * 0.004; for (let it = 0; it < 30; it++) { const a = pw(f - step), b = pw(f), c = pw(f + step); if (a > b && a >= c) f -= step; else if (c > b) f += step; else step /= 2; } return f; };
   f = refineF(pw, f);
   const evalTheta = (t) => { const P2 = projection(G, gx, gy, t); const pw2 = spec(P2); const f2 = refineF(pw2, f); return { t, P: P2, f: f2, v: pw2(f2) }; };
@@ -308,3 +319,104 @@ export function countWrong(blocks, refIdx, hit, ver, rotationFn) {
   for (const b of pat) if (rotationFn(hit.x + b.dx, hit.y + b.dy, hit.z + b.dz, ver) !== b.rot) m++;
   return { wrong: m, total: pat.length };
 }
+
+// ---------- perspective support ----------
+// Minecraft has no camera roll, so the ground plane only depends on pitch and FOV (eye height just scales it).
+function groundCam(W, H, fovDeg, pitchDeg) {
+  const f = (H / 2) / Math.tan(fovDeg * Math.PI / 360), cx = W / 2, cy = H / 2;
+  const ph = pitchDeg * Math.PI / 180, s = Math.sin(ph), c = Math.cos(ph);
+  return {
+    f,
+    toImg(a, b) { const yc = -c + b * s, zc = s + b * c; return zc <= 1e-6 ? null : [cx + f * a / zc, cy - f * yc / zc]; },
+    toGround(px, py) {
+      const u = (px - cx) / f, v = -(py - cy) / f, dy = -s + v * c;
+      if (dy >= -1e-6) return null;
+      const t = 1 / -dy; return [t * u, t * (c + v * s)];
+    },
+    depth(b) { return s + b * c; },
+  };
+}
+
+// Warp the screenshot into a top-down view of the ground near the camera.
+function rectify(img, fov, pitch, maxW, scFixed) {
+  const { width: W, height: H, data } = img;
+  const cam = groundCam(W, H, fov, pitch);
+  const g0 = cam.toGround(W / 2, H - 1);
+  if (!g0) return null;
+  const z0 = cam.depth(g0[1]);
+  // keep ground until blocks get ~2.6x smaller than the nearest ones, and below the horizon
+  let bFar = g0[1];
+  for (let b = g0[1]; b < g0[1] + 200; b += 0.05) { const p = cam.toImg(0, b); if (!p || p[1] < H * 0.02 || cam.depth(b) > z0 * 5) break; bFar = b; }
+  const zf = cam.depth(bFar);
+  const aMax = Math.min((W / 2) / cam.f * zf, 3 * (W / 2) / cam.f * z0);
+  // output px per ground unit (ground unit = eye height). Eye height is unknown, so callers try a few.
+  let sc = scFixed || 130;
+  const ow = 2 * aMax * sc, oh = (bFar - g0[1]) * sc;
+  const k = Math.min(1, maxW / ow, maxW * 0.75 / oh);
+  sc *= k;
+  const OW = Math.max(16, Math.round(2 * aMax * sc)), OH = Math.max(16, Math.round((bFar - g0[1]) * sc));
+  const out = new Uint8ClampedArray(OW * OH * 4);
+  for (let j = 0; j < OH; j++) for (let i = 0; i < OW; i++) {
+    const a = -aMax + i / sc, b = bFar - j / sc;
+    const p = cam.toImg(a, b);
+    const o = (j * OW + i) * 4;
+    out[o + 3] = 255;
+    if (!p || p[0] < 0 || p[1] < 0 || p[0] > W - 1.001 || p[1] > H - 1.001) { out[o] = out[o + 1] = out[o + 2] = 128; out[o + 3] = 0; continue; }
+    const x0 = Math.floor(p[0]), y0 = Math.floor(p[1]), fx = p[0] - x0, fy = p[1] - y0;
+    for (let ch = 0; ch < 3; ch++) {
+      const q = (y0 * W + x0) * 4 + ch;
+      out[o + ch] = (data[q] * (1 - fx) + data[q + 4] * fx) * (1 - fy) + (data[q + W * 4] * (1 - fx) + data[q + W * 4 + 4] * fx) * fy;
+    }
+  }
+  const back = (i, j) => cam.toImg(-aMax + i / sc, bFar - j / sc);
+  return { img: { width: OW, height: OH, data: out }, back };
+}
+
+// how clean the texel grid looks: share of edge energy at the strongest frequency
+function gridSharpness(img) {
+  const G = toGray(img, 900);
+  const { thetas, gx, gy } = dominantAngle(G);
+  let best = 0;
+  for (const t of thetas.slice(0, 2)) {
+    const P = projection(G, gx, gy, t);
+    const du = detrend(P.su), dv = detrend(P.sv);
+    let e = 0; for (const v of du) e += v * v; for (const v of dv) e += v * v;
+    const n = du.length + dv.length;
+    for (let s = 0; s <= 400; s++) { const f = (1 / 30) * Math.pow((1 / 2.2) / (1 / 30), s / 400); const pw = dft(du, f).p + dft(dv, f).p; const v = pw / (n * e + 1e-9); if (v > best) best = v; }
+  }
+  return best;
+}
+
+// Tries a straight-down read and a perspective read, keeps whichever reads more blocks.
+export function detectAuto(img, templates, opts = {}) {
+  const fov = opts.fov || 70;
+  let flat = null;
+  try { flat = detect(img, templates, opts); flat.mode = "top-down"; } catch {}
+  let bestP = null;
+  const scoreAt = (pitch) => { const r = rectify(img, fov, pitch, 700); return r ? gridSharpness(r.img) : 0; };
+  for (let pitch = 18; pitch <= 86; pitch += 4) { const s = scoreAt(pitch); if (!bestP || s > bestP.s) bestP = { pitch, s }; }
+  for (const step of [2, 1, 0.5]) { const base = bestP.pitch; for (const pitch of [base - step, base + step]) { if (pitch < 10 || pitch > 89.5) continue; const s = scoreAt(pitch); if (s > bestP.s) bestP = { pitch, s }; } }
+  let persp = null;
+  for (const scTry of [130, 260, 65]) {
+  const r = rectify(img, fov, bestP.pitch, 1500, scTry);
+  if (r) {
+    try {
+      const d = detect(r.img, templates, { ...opts, maxWidth: 1500 });
+      d.blocks = d.blocks.map((b) => {
+        const corners = b.corners.map(([x, y]) => r.back(x, y));
+        const center = r.back(b.center[0], b.center[1]);
+        return corners.some((c) => !c) || !center ? null : { ...b, corners, center };
+      }).filter(Boolean);
+      d.used = d.blocks.filter((b) => b.used).length;
+      d.mode = "perspective"; d.pitch = bestP.pitch; d.fov = fov;
+      if (!persp || d.used > persp.used) persp = d;
+    } catch {}
+  }
+  if (persp && persp.used >= 30) break;
+  }
+  if (!persp) return flat;
+  if (!flat) return persp;
+  return persp.used > flat.used ? persp : flat;
+}
+
+export const _rectify = rectify, _gridSharpness = gridSharpness;
