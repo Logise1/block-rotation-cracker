@@ -1,5 +1,5 @@
-import { VERSIONS } from "./hash.js";
-import { makePatterns, pickReference } from "./detect.js";
+import { VERSIONS, rotationRef } from "./hash.js";
+import { makePatterns, pickReference, countWrong } from "./detect.js";
 
 // Vanilla textures are not stored in this repo. They are fetched at runtime from a public mirror of the game assets.
 const TEX_BASE = "https://cdn.jsdelivr.net/gh/InventivetalentDev/minecraft-assets@1.21.4/assets/minecraft/textures/block/";
@@ -117,14 +117,14 @@ function params() {
   let y0 = +$("y0").value, y1 = +$("y1").value; if (y1 < y0) [y0, y1] = [y1, y0];
   const n = state?.det ? state.det.blocks.filter((b) => b.used).length : 0;
   const tolIn = $("tol").value.trim();
-  const tol = tolIn === "" ? Math.max(1, Math.floor(n * 0.1)) : Math.max(0, +tolIn);
+  const tol = tolIn === "" ? (n >= 28 ? 3 : Math.max(0, Math.floor(n * 0.1))) : Math.max(0, +tolIn);
   return { ver: +$("ver").value, x0: cx - rad, x1: cx + rad, z0: cz - rad, z1: cz + rad, y0, y1, tol, n };
 }
 function updateEstimate() {
   const p = params();
   const work = (p.x1 - p.x0 + 1) * (p.z1 - p.z0 + 1) * (p.y1 - p.y0 + 1) * 4;
   const cores = navigator.hardwareConcurrency || 4;
-  const secs = work / (30e6 * cores);
+  const secs = work / (12e6 * cores);
   els.estimate.textContent = "About " + (secs < 60 ? Math.ceil(secs) + " s" : Math.ceil(secs / 60) + " min") + " on " + cores + " threads. Bigger radius or Y range means longer.";
 }
 for (const id of ["cx", "cz", "rad", "y0", "y1", "tol", "ver"]) $(id).addEventListener("input", updateEstimate);
@@ -134,7 +134,7 @@ els.run.addEventListener("click", () => {
   if (running) { running.cancel(); return; }
   const p = params();
   if (state.refIdx < 0) return;
-  const pats = makePatterns(state.det.blocks, state.refIdx);
+  const pats = makePatterns(state.det.blocks, state.refIdx, 28);
   const jobs = [];
   const zStep = Math.max(1, Math.ceil((p.z1 - p.z0 + 1) / 48));
   for (let o = 0; o < 4; o++) for (let z = p.z0; z <= p.z1; z += zStep)
@@ -144,7 +144,7 @@ els.run.addEventListener("click", () => {
   const hits = []; let done = 0, next = 0, cancelled = false; let overflow = false;
   const t0 = performance.now();
   els.run.textContent = "Cancel"; document.querySelector(".progress").hidden = false; els.bar.style.width = "0";
-  setStatus("Searching " + p.n + " blocks, up to " + p.tol + " allowed wrong...");
+  setStatus("Searching with the " + Math.min(28, p.n) + " clearest blocks, up to " + p.tol + " allowed wrong...");
   const finish = () => {
     workers.forEach((w) => w.terminate()); running = null;
     els.run.textContent = "Find coordinates"; document.querySelector(".progress").hidden = true;
@@ -167,6 +167,8 @@ els.run.addEventListener("click", () => {
 });
 
 function showResults(hits, p, secs, overflow) {
+  // the search used the 28 most confident blocks; rank by all of them
+  for (const h of hits) h.m = countWrong(state.det.blocks, state.refIdx, h, p.ver, rotationRef).wrong;
   hits.sort((a, b) => a.m - b.m);
   els.results.innerHTML = "";
   if (!hits.length) {

@@ -71,12 +71,13 @@ function dominantAngle(G) {
   // circular smoothing
   const sm = new Float64Array(bins);
   for (let i = 0; i < bins; i++) for (let d = -4; d <= 4; d++) sm[i] += hist[(i + d + bins) % bins] * Math.exp(-d * d / 8);
-  let best = 0; for (let i = 1; i < bins; i++) if (sm[i] > sm[best]) best = i;
-  const l = sm[(best - 1 + bins) % bins], c = sm[best], r = sm[(best + 1) % bins];
-  const off = (l - r) / (2 * (l - 2 * c + r) || 1);
-  let theta = (best + 0.5 + off) / bins * (Math.PI / 2);
-  if (theta > Math.PI / 4) theta -= Math.PI / 2;
-  return { theta, gx, gy };
+  const peaks = [];
+  for (let i = 0; i < bins; i++) {
+    const l = sm[(i - 1 + bins) % bins], c = sm[i], r = sm[(i + 1) % bins];
+    if (c >= l && c > r) { const off = (l - r) / (2 * (l - 2 * c + r) || 1); let t = (i + 0.5 + off) / bins * (Math.PI / 2); if (t > Math.PI / 4) t -= Math.PI / 2; peaks.push({ t, v: c }); }
+  }
+  peaks.sort((a, b) => b.v - a.v);
+  return { thetas: peaks.slice(0, 3).map((p) => p.t), gx, gy };
 }
 
 function projection(G, gx, gy, theta) {
@@ -144,9 +145,23 @@ function texelPeriod(sig, pmin, pmax) {
 
 // Main entry. Returns grid + per-block readings.
 export function detect(img, templates, opts = {}) {
-  const maxW = opts.maxWidth || 1400;
-  const G = toGray(img, maxW);
-  const { theta: theta0, gx, gy } = dominantAngle(G);
+  const G = toGray(img, opts.maxWidth || 1400);
+  const { thetas, gx, gy } = dominantAngle(G);
+  // clip very strong edges (HUD text, block outlines of other things) so they do not drown the texture grid
+  const mags = [];
+  for (let i = 0; i < gx.length; i += 7) { const m = Math.abs(gx[i]) + Math.abs(gy[i]); if (m > 4) mags.push(m); }
+  mags.sort((a, b) => a - b);
+  const cap = mags.length ? mags[Math.floor(mags.length * 0.8)] : 1e9;
+  for (let i = 0; i < gx.length; i++) { const m = Math.abs(gx[i]) + Math.abs(gy[i]); if (m > cap) { gx[i] *= cap / m; gy[i] *= cap / m; } }
+  let best = null;
+  for (const t0 of thetas) {
+    const r = detectFrom(G, gx, gy, t0, templates, opts);
+    if (!best || r.total > best.total) best = r;
+  }
+  return best;
+}
+
+function detectFrom(G, gx, gy, theta0, templates, opts) {
   // joint search: texel frequency from both axes, then fine-tune the angle so texel edges line up over the whole image
   const spec = (P) => { const du = detrend(P.su), dv = detrend(P.sv); return (f) => dft(du, f).p + dft(dv, f).p; };
   let theta = theta0;
@@ -159,8 +174,9 @@ export function detect(img, templates, opts = {}) {
   const refineF = (pw, f) => { let step = f * 0.004; for (let it = 0; it < 30; it++) { const a = pw(f - step), b = pw(f), c = pw(f + step); if (a > b && a >= c) f -= step; else if (c > b) f += step; else step /= 2; } return f; };
   f = refineF(pw, f);
   const evalTheta = (t) => { const P2 = projection(G, gx, gy, t); const pw2 = spec(P2); const f2 = refineF(pw2, f); return { t, P: P2, f: f2, v: pw2(f2) }; };
-  let best = evalTheta(theta);
-  for (const [step, span] of [[0.25, 16], [0.06, 5], [0.015, 5]]) {
+  let best = null;
+  for (let k = -16; k <= 16; k++) { const e = evalTheta(theta0 + k * 0.25 * Math.PI / 180); if (!best || e.v > best.v) best = e; }
+  for (const [step, span] of [[0.06, 5], [0.015, 5]]) {
     const base = best.t;
     for (let k = -span; k <= span; k++) { if (!k) continue; const e = evalTheta(base + k * step * Math.PI / 180); if (e.v > best.v) best = e; }
   }
@@ -254,7 +270,7 @@ export function detect(img, templates, opts = {}) {
   });
   return {
     theta, texelPx: [T.periodU / scale, T.periodV / scale], blockPx: 16 * T.periodU / scale,
-    blocks, used: blocks.filter((b) => b.used).length,
+    blocks, used: blocks.filter((b) => b.used).length, total: c.total,
   };
 }
 
