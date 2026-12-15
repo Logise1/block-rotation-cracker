@@ -31,6 +31,12 @@ Formulas and test values come from [19MisterX98/TextureRotations](https://github
 - The default search is 5000 blocks around 0,0 and Y 62 to 72. Bigger areas take much longer. If you know roughly where it is, set the center.
 - You need around 20 or more readable blocks for a single clear answer.
 
+## Testing so far
+
+- Math: matches all test vectors from TextureRotations for 1.13 to 1.21.1 and 1.21.2+.
+- Synthetic straight-down renders with known coordinates (grass, sand patch, objects covering blocks, rotated camera, small blocks, JPEG quality 60, blur, half size, fake F3 text): 10 of 10 found the exact block, Y and facing, every rotation read correctly.
+- Real screenshots: not verified yet. I did not find a public straight-down screenshot with known coordinates to test against. If you have one with F3 open, it would help.
+
 ## Textures
 
 Mojang textures are not in this repo. The page downloads grass_block_top, sand and dirt at runtime from a public mirror of the game assets (InventivetalentDev/minecraft-assets on jsDelivr).
