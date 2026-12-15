@@ -1,0 +1,25 @@
+{
+  "name": "block-rotation-cracker",
+  "version": "1.0.0",
+  "description": "Find Minecraft coordinates from a screenshot using texture rotation cracking",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Logise1/block-rotation-cracker.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/Logise1/block-rotation-cracker/issues"
+  },
+  "homepage": "https://github.com/Logise1/block-rotation-cracker#readme",
+  "devDependencies": {
+    "pngjs": "^7.0.0",
+    "wabt": "^1.0.39"
+  }
+}

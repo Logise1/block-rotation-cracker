@@ -1,0 +1,12 @@
+import { render, loadTex, savePng } from "./synth.mjs";
+import { buildTemplates, detect } from "../js/detect.js";
+const texDir = "/workspace/brc";
+const tex = { grass: loadTex(texDir + "/tex_grass_block_top.png"), sand: loadTex(texDir + "/tex_sand.png"), dirt: loadTex(texDir + "/tex_dirt.png") };
+const lum = (t) => { const l = new Float32Array(256); for (let i = 0; i < 256; i++) l[i] = 0.299 * t[i * 3] + 0.587 * t[i * 3 + 1] + 0.114 * t[i * 3 + 2]; return l; };
+const templates = buildTemplates([{ name: "grass_block", lum: lum(tex.grass) }, { name: "sand", lum: lum(tex.sand) }, { name: "dirt", lum: lum(tex.dirt) }]);
+const cs = { W: 1280, H: 720, blockPx: 110, theta: 0, o: 0, x: 812, y: 64, z: -1290, ver: 2, noise: 4, seed: 1 };
+const { img } = render({ ...cs, tex });
+savePng(img, "tools/out/dbg.png");
+const d = detect(img, templates);
+console.log(d.theta, d.texelPx, d.blockPx, d.blocks.length, d.used);
+console.log(d.blocks.slice(0,8).map(b=>[b.bi,b.bj,b.score.toFixed(2),b.margin.toFixed(2),b.type,b.rot]));
