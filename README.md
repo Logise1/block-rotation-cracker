@@ -34,7 +34,7 @@ Formulas and test values come from [19MisterX98/TextureRotations](https://github
 ## Testing so far
 
 - Math: matches all test vectors from TextureRotations for 1.13 to 1.21.1 and 1.21.2+.
-- Synthetic straight-down renders with known coordinates (grass, sand patch, objects covering blocks, rotated camera, small blocks, JPEG quality 60, blur, half size, fake F3 text): 10 of 10 found the exact block, Y and facing, every rotation read correctly.
+- Synthetic straight-down renders with known coordinates (grass, sand patch, objects covering blocks, rotated camera, small blocks, JPEG quality 60, blur, half size, fake F3 text): 12 of 12 found the exact block, Y and facing, every rotation read correctly.
 - Real screenshots: not verified yet. I did not find a public straight-down screenshot with known coordinates to test against. If you have one with F3 open, it would help.
 
 ## Textures
